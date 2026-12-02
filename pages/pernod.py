@@ -443,12 +443,77 @@ try:
             )
             fig_comp.update_layout(
                 height=350,
+                plot_bgcolor="white",
+                paper_bgcolor="white",
                 xaxis_title="Mes",
                 yaxis_title="Ventas ($)",
                 legend_title="Año",
                 hovermode="x unified",
             )
             st.plotly_chart(fig_comp, use_container_width=True)
+
+            # Impactos Mensuales (Ene - Dic) con la misma estética comparativa
+            st.markdown("---")
+            st.subheader(f"🎯 Impactos Mensuales Año Completo ({a_sel} vs {a_ant})")
+
+            tipo_impacto = st.radio(
+                "Define cómo medir el impacto mensual:",
+                ["Clientes Impactados (Clientes únicos)", "Referencias Impactadas (SKUs únicos)", "Transacciones / Líneas"],
+                horizontal=True,
+                key="tipo_imp_mes",
+            )
+
+            def _serie_impacto_mensual(df_anio):
+                if df_anio.empty:
+                    return {}
+                df_pos = df_anio[df_anio[col_valor] > 0]
+                if tipo_impacto.startswith("Clientes"):
+                    grp = df_pos.groupby(col_mes, observed=False)[col_cliente].nunique()
+                elif tipo_impacto.startswith("Referencias"):
+                    grp = df_pos.groupby(col_mes, observed=False)[col_referencia].nunique()
+                else:
+                    grp = df_pos.groupby(col_mes, observed=False).size()
+                return {str(k): float(v) for k, v in grp.items()}
+
+            imp_act_map = _serie_impacto_mensual(df_f[df_f[col_anio] == a_sel])
+            imp_ant_map = _serie_impacto_mensual(df_f[df_f[col_anio] == a_ant])
+
+            df_imp_mes = pd.DataFrame({
+                "Mes": orden_12_meses,
+                f"Impactos {a_sel}": [imp_act_map.get(m, 0.0) for m in orden_12_meses],
+                f"Impactos {a_ant}": [imp_ant_map.get(m, 0.0) for m in orden_12_meses],
+            })
+            df_imp_mes["Var. Impactos (%)"] = (
+                (df_imp_mes[f"Impactos {a_sel}"] / df_imp_mes[f"Impactos {a_ant}"].replace(0, pd.NA) - 1) * 100
+            ).fillna(0)
+
+            fig_imp = px.line(
+                df_imp_mes,
+                x="Mes",
+                y=[f"Impactos {a_sel}", f"Impactos {a_ant}"],
+                markers=True,
+                title=f"Trayectoria Mensual de Impactos: {a_sel} vs {a_ant}",
+            )
+            fig_imp.update_layout(
+                height=350,
+                plot_bgcolor="white",
+                paper_bgcolor="white",
+                xaxis_title="Mes",
+                yaxis_title="Impactos",
+                legend_title="Año",
+                hovermode="x unified",
+            )
+            st.plotly_chart(fig_imp, use_container_width=True)
+
+            st.dataframe(
+                df_imp_mes.style.format({
+                    f"Impactos {a_sel}": "{:,.0f}",
+                    f"Impactos {a_ant}": "{:,.0f}",
+                    "Var. Impactos (%)": "{:+,.1f}%",
+                }).map(color_variacion, subset=["Var. Impactos (%)"]),
+                use_container_width=True,
+                hide_index=True,
+            )
 
             st.markdown("---")
             g_col1, g_col2 = st.columns(2)

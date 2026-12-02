@@ -418,7 +418,6 @@ try:
             k3.metric("Ticket Promedio / Cliente", f"${tkt_act:,.0f}", f"{var_tkt:+,.1f}% YoY")
             k4.metric("Meses Evaluados", f"{len(meses_sel)} mes(es)")
 
-            # Gráfica comparativa mensual de año completo (Ene - Dic)
             st.markdown("---")
             st.subheader(f"📈 Comparativa Mensual Año Completo ({a_sel} vs {a_ant})")
 
@@ -451,7 +450,6 @@ try:
             )
             st.plotly_chart(fig_comp, use_container_width=True)
 
-            # Distribución por Canal / Regional y Top Clientes en el periodo activo
             st.markdown("---")
             g_col1, g_col2 = st.columns(2)
             with g_col1:
@@ -590,8 +588,128 @@ try:
                 p_zona = next((c for c in cp if "zona" in str(c).lower()), cp[2] if len(cp) > 2 else cp[0])
                 p_ppto = next((c for c in cp if "presupuesto" in str(c).lower() or "ppto" in str(c).lower()), cp[3] if len(cp) > 3 else cp[-1])
                 p_maestra = next((c for c in cp if "maestra" in str(c).lower()), cp[4] if len(cp) > 4 else p_ppto)
+                p_anio = next((c for c in cp if any(k in _normalizar_texto(c) for k in ["anio", "ano", "year"])), None)
+                p_mes = next((c for c in cp if "mes" in _normalizar_texto(c)), None)
 
                 pp_f = df_ppto.copy()
                 pp_f[p_zona] = pp_f[p_zona].astype(str).str.strip()
                 pp_f[p_ppto] = pd.to_numeric(pp_f[p_ppto], errors="coerce").fillna(0)
-                pp_f[p_maestra] = pd.to
+                pp_f[p_maestra] = pd.to_numeric(pp_f[p_maestra], errors="coerce").fillna(0)
+
+                if p_anio:
+                    pp_f["_anio_num"] = pd.to_numeric(pp_f[p_anio], errors="coerce").fillna(ap).astype(int)
+                    if (pp_f["_anio_num"] == ap).any():
+                        pp_f = pp_f[pp_f["_anio_num"] == ap]
+
+                if p_mes:
+                    pp_f["_mes_norm"] = (
+                        pp_f[p_mes]
+                        .astype(str)
+                        .str.strip()
+                        .str.lower()
+                        .map(lambda x: {
+                            "ene": "Ene", "enero": "Ene", "1": "Ene", "01": "Ene",
+                            "feb": "Feb", "febrero": "Feb", "2": "Feb", "02": "Feb",
+                            "mar": "Mar", "marzo": "Mar", "3": "Mar", "03": "Mar",
+                            "abr": "Abr", "abril": "Abr", "4": "Abr", "04": "Abr",
+                            "may": "May", "mayo": "May", "5": "May", "05": "May",
+                            "jun": "Jun", "junio": "Jun", "6": "Jun", "06": "Jun",
+                            "jul": "Jul", "julio": "Jul", "7": "Jul", "07": "Jul",
+                            "ago": "Ago", "agosto": "Ago", "8": "Ago", "08": "Ago",
+                            "sep": "Sep", "sept": "Sep", "septiembre": "Sep", "9": "Sep", "09": "Sep",
+                            "oct": "Oct", "octubre": "Oct", "10": "Oct",
+                            "nov": "Nov", "noviembre": "Nov", "11": "Nov",
+                            "dic": "Dic", "diciembre": "Dic", "12": "Dic",
+                        }.get(x, x.capitalize()))
+                    )
+                    if pp_f["_mes_norm"].isin(m_pp).any():
+                        pp_f = pp_f[pp_f["_mes_norm"].isin(m_pp)]
+
+                df_v_pp = df_f[(df_f[col_anio] == ap) & (df_f[col_mes].astype(str).isin(m_pp))]
+                v_zona = df_v_pp.groupby(col_zona, observed=False)[col_valor].sum().reset_index().rename(columns={col_zona: p_zona, col_valor: "Venta Real"})
+                v_zona[p_zona] = v_zona[p_zona].astype(str).str.strip()
+
+                p_grp = pp_f.groupby(p_zona, as_index=False)[p_ppto].sum().rename(columns={p_ppto: "Presupuesto"})
+                t_pp = pd.merge(p_grp, v_zona, on=p_zona, how="outer").fillna(0)
+                t_pp["Cumplimiento (%)"] = (t_pp["Venta Real"] / t_pp["Presupuesto"].replace(0, pd.NA) * 100).fillna(0)
+                t_pp["Brecha ($)"] = t_pp["Venta Real"] - t_pp["Presupuesto"]
+                t_pp = t_pp.sort_values("Venta Real", ascending=False)
+
+                tot_ppto = t_pp["Presupuesto"].sum()
+                tot_vreal = t_pp["Venta Real"].sum()
+                cump_tot = (tot_vreal / tot_ppto * 100) if tot_ppto > 0 else 0
+
+                pk1, pk2, pk3 = st.columns(3)
+                pk1.metric("Presupuesto Evaluado", f"${tot_ppto:,.0f}")
+                pk2.metric("Venta Real", f"${tot_vreal:,.0f}")
+                pk3.metric("Cumplimiento Global", f"{cump_tot:,.1f}%")
+
+                if not t_pp.empty:
+                    fig_pp = px.bar(
+                        t_pp.head(15),
+                        x=p_zona,
+                        y=["Presupuesto", "Venta Real"],
+                        barmode="group",
+                        title="Presupuesto vs. Venta Real por Zona",
+                    )
+                    fig_pp.update_layout(height=340)
+                    st.plotly_chart(fig_pp, use_container_width=True)
+
+                st.dataframe(
+                    t_pp.style.format({
+                        "Presupuesto": "${:,.0f}",
+                        "Venta Real": "${:,.0f}",
+                        "Brecha ($)": "${:,.0f}",
+                        "Cumplimiento (%)": "{:,.1f}%",
+                    }).map(color_variacion, subset=["Brecha ($)"]),
+                    use_container_width=True,
+                )
+        else:
+            st.info("No se encontró una hoja de presupuesto en el archivo.")
+
+    with tab4:
+        st.subheader("🍾 Análisis por Marcas Estratégicas & KV")
+        b1, b2 = st.columns([1, 3])
+        with b1:
+            a_m = st.selectbox("Año:", anios_disp, index=len(anios_disp) - 1 if anios_disp else 0, key="a4")
+        with b2:
+            m_m = st.multiselect("Meses:", meses_disp, default=meses_disp, key="m4")
+
+        if a_m and m_m:
+            am = int(a_m)
+            am_ant = am - 1
+            df_ma = df_f[(df_f[col_anio] == am) & (df_f[col_mes].astype(str).isin(m_m))]
+            df_mp = df_f[(df_f[col_anio] == am_ant) & (df_f[col_mes].astype(str).isin(m_m))]
+
+            va = df_ma.groupby("Marca Estrategica", observed=False)[col_valor].sum().reset_index().rename(columns={col_valor: f"Venta {am}"})
+            vp = df_mp.groupby("Marca Estrategica", observed=False)[col_valor].sum().reset_index().rename(columns={col_valor: f"Venta {am_ant}"})
+            t_mar = pd.merge(va, vp, on="Marca Estrategica", how="outer").fillna(0)
+            t_mar["Variación ($)"] = t_mar[f"Venta {am}"] - t_mar[f"Venta {am_ant}"]
+            t_mar["Variación (%)"] = ((t_mar[f"Venta {am}"] / t_mar[f"Venta {am_ant}"].replace(0, 1)) - 1) * 100
+            t_mar = t_mar.sort_values(f"Venta {am}", ascending=False)
+
+            if not t_mar.empty:
+                fig_mar = px.bar(
+                    t_mar.sort_values(f"Venta {am}", ascending=True),
+                    x=f"Venta {am}",
+                    y="Marca Estrategica",
+                    orientation="h",
+                    color=f"Venta {am}",
+                    color_continuous_scale="Purples",
+                    title=f"Ventas por Marca Estratégica ({am})",
+                )
+                fig_mar.update_layout(height=360, showlegend=False)
+                st.plotly_chart(fig_mar, use_container_width=True)
+
+            st.dataframe(
+                t_mar.style.format({
+                    f"Venta {am}": "${:,.0f}",
+                    f"Venta {am_ant}": "${:,.0f}",
+                    "Variación ($)": "${:,.0f}",
+                    "Variación (%)": "{:,.1f}%",
+                }).map(color_variacion, subset=["Variación ($)", "Variación (%)"]),
+                use_container_width=True,
+            )
+
+except Exception as e:
+    st.error(f"Error al cargar el tablero: {e}")

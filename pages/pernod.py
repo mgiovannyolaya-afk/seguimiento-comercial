@@ -402,6 +402,27 @@ try:
             df_act = df_f[(df_f[col_anio] == a_sel) & (df_f[col_mes].astype(str).isin(meses_sel))]
             df_ant = df_f[(df_f[col_anio] == a_ant) & (df_f[col_mes].astype(str).isin(meses_sel))]
 
+            tipo_impacto = st.radio(
+                "Define cómo medir el impacto:",
+                ["Clientes Impactados (Clientes únicos)", "Referencias Impactadas (SKUs únicos)", "Transacciones / Líneas"],
+                horizontal=True,
+                key="tipo_imp_global",
+            )
+
+            def _calcular_impactos(df_sub):
+                if df_sub.empty:
+                    return 0
+                df_pos = df_sub[df_sub[col_valor] > 0]
+                if tipo_impacto.startswith("Clientes"):
+                    return int(df_pos[col_cliente].nunique())
+                elif tipo_impacto.startswith("Referencias"):
+                    return int(df_pos[col_referencia].nunique())
+                return int(len(df_pos))
+
+            imp_tot_act = _calcular_impactos(df_act)
+            imp_tot_ant = _calcular_impactos(df_ant)
+            var_imp_tot = ((imp_tot_act / imp_tot_ant) - 1) * 100 if imp_tot_ant > 0 else 0.0
+
             tot_act = df_act[col_valor].sum()
             tot_ant = df_ant[col_valor].sum()
             crec = ((tot_act / tot_ant) - 1) * 100 if tot_ant > 0 else 0
@@ -412,11 +433,12 @@ try:
             tkt_ant = tot_ant / cli_ant if cli_ant > 0 else 0
             var_tkt = ((tkt_act / tkt_ant) - 1) * 100 if tkt_ant > 0 else 0
 
-            k1, k2, k3, k4 = st.columns(4)
+            k1, k2, k3, k4, k5 = st.columns(5)
             k1.metric(f"Ventas Total ({a_sel})", f"${tot_act:,.0f}")
             k2.metric(f"Ventas Total ({a_ant})", f"${tot_ant:,.0f}", f"{crec:,.0f}% YoY")
-            k3.metric("Ticket Promedio / Cliente", f"${tkt_act:,.0f}", f"{var_tkt:+,.1f}% YoY")
-            k4.metric("Meses Evaluados", f"{len(meses_sel)} mes(es)")
+            k3.metric(f"Total Impactos ({a_sel})", f"{imp_tot_act:,.0f}", f"{var_imp_tot:+,.1f}% YoY")
+            k4.metric("Ticket Promedio / Cliente", f"${tkt_act:,.0f}", f"{var_tkt:+,.1f}% YoY")
+            k5.metric("Meses Evaluados", f"{len(meses_sel)} mes(es)")
 
             st.markdown("---")
             st.subheader(f"📈 Comparativa Mensual Año Completo ({a_sel} vs {a_ant})")
@@ -452,16 +474,8 @@ try:
             )
             st.plotly_chart(fig_comp, use_container_width=True)
 
-            # Impactos Mensuales (Ene - Dic) con la misma estética comparativa
             st.markdown("---")
-            st.subheader(f"🎯 Impactos Mensuales Año Completo ({a_sel} vs {a_ant})")
-
-            tipo_impacto = st.radio(
-                "Define cómo medir el impacto mensual:",
-                ["Clientes Impactados (Clientes únicos)", "Referencias Impactadas (SKUs únicos)", "Transacciones / Líneas"],
-                horizontal=True,
-                key="tipo_imp_mes",
-            )
+            st.subheader(f"🎯 Impactos Mensuales ({a_sel} vs {a_ant})")
 
             def _serie_impacto_mensual(df_anio):
                 if df_anio.empty:
